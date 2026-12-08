@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#101210">
+    <title>LumaReel 手机预览</title>
+    <link rel="icon" href="/assets/viewer-mark.svg" type="image/svg+xml">
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #202320; }
+      main {
+        min-height: 100vh; min-height: 100dvh;
+        display: grid; place-items: center;
+      }
+      iframe {
+        display: block; width: min(100%, 390px);
+        height: min(100vh, 844px); height: min(100dvh, 844px);
+        border: 0; background: #101210; box-shadow: 0 0 0 1px #42483c, 0 12px 50px #080b0860;
+      }
+      @media (max-width: 650px) {
+        iframe { width: 100%; height: 100vh; height: 100dvh; box-shadow: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main><iframe title="LumaReel 手机端" src="/" allow="autoplay; fullscreen" allowfullscreen></iframe></main>
+  </body>
+</html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101210" />
+    <meta
+      name="description"
+      content="Discover short dramas, watch episodes and save your favorite series on LumaReel."
+    />
+    <title>LumaReel — Short dramas</title>
+    <link rel="icon" href="/assets/viewer-mark.svg" type="image/svg+xml" />
+    <link rel="preload" href="/assets/viewer-dmsans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/assets/viewer.css" />
+    <link rel="stylesheet" href="/assets/viewer-feed.css" />
+    <link rel="stylesheet" href="/assets/viewer-account.css" />
+    <link rel="stylesheet" href="/assets/viewer-home-mobile.css" />
+    <link rel="stylesheet" href="/assets/viewer-tabbar.css" />
+    <link rel="stylesheet" href="/assets/viewer-subtitles.css" />
+    <script defer src="/assets/viewer-locale.js"></script>
+    <script defer src="/assets/viewer-subtitles.js"></script>
+    <script defer src="/assets/viewer-catalog.js"></script>
+    <script defer src="/assets/viewer-feed.js"></script>
+    <script defer src="/assets/viewer-account.js"></script>
+    <script defer src="/assets/viewer-home-mobile.js"></script>
+    <script defer src="/assets/viewer.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main-content" data-ui="Skip to content">Skip to content</a>
+    <div class="page-viewport">
+      <header class="topbar">
+        <div class="topinner">
+          <a href="#/" class="wordmark" aria-label="LumaReel home" data-ui-aria="LumaReel home"
+            ><img src="/assets/viewer-mark.svg" alt="" /><span
+              >Luma<span class="brand-light">Reel</span></span
+            ></a
+          >
+          <nav aria-label="Main navigation" data-ui-aria="Main navigation">
+            <a href="#/" data-nav="home" class="navitem active" aria-current="page" data-ui="Discover">Discover</a>
+            <a href="#/rewards" data-nav="rewards" class="navitem" data-ui="Rewards">Rewards</a>
+            <a href="#/library" data-nav="library" class="navitem" data-ui="My library">My library</a>
+          </nav>
+          <div class="head-actions">
+            <label class="language-picker">
+              <select data-ui-language data-ui-aria="Language" data-ui-title="Language" aria-label="Language">
+                <option value="en" lang="en">English</option>
+                <option value="zh-CN" lang="zh-CN">简体中文</option>
+                <option value="es" lang="es">Español</option>
+              </select>
+            </label>
+            <a class="mobile-search-launch" href="#/search" aria-label="Search series" data-ui-aria="Search series"
+              ><span data-icon="search"></span
+            ></a>
+            <button class="search-launch" type="button" data-action="search" aria-label="Search series" data-ui-aria="Search series">
+              <span data-icon="search"></span><span data-ui="Search series">Search series</span>
+            </button>
+            <a class="treasure-entry" href="#/rewards" aria-label="Treasure chest · Rewards" data-ui-aria="Treasure chest · Rewards" data-ui-title="Rewards" title="Rewards">
+              <img src="/assets/treasure.svg" width="33" height="33" alt="" />
+            </a>
+          </div>
+        </div>
+      </header>
+      <main id="main-content" tabindex="-1" class="shell">
+        <div class="boot"><span class="spinner"></span> <span data-ui="Loading series…">Loading series…</span></div>
+      </main>
+      <footer class="footer shell">
+        <a href="#/" class="wordmark small"><img src="/assets/viewer-mark.svg" alt="" />LumaReel</a>
+        <div>
+          <a class="footer-recommendations" href="#/for-you" data-ui="For you">For you</a>
+          <button type="button" data-action="privacy" data-ui="Privacy settings">Privacy settings</button>
+        </div>
+      </footer>
+    </div>
+    <nav class="mobile-tabbar" aria-label="Main navigation" data-ui-aria="Main navigation">
+      <a href="#/" data-nav="home" class="active" aria-current="page">
+        <span data-icon="home"></span><span data-ui="Home">Home</span>
+      </a>
+      <a href="#/for-you" data-nav="for-you">
+        <span data-icon="shorts"></span><span data-ui="For you">For you</span>
+      </a>
+      <a href="#/rewards" data-nav="rewards">
+        <span data-icon="gift"></span><span data-ui="Rewards">Rewards</span>
+      </a>
+      <a href="#/library" data-nav="library">
+        <span data-icon="profile"></span><span data-ui="Me">Me</span>
+      </a>
+    </nav>
+    <dialog id="overlay" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>Enable JavaScript to browse and play series.</noscript>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "lumareel-h5-web",
+  "private": true,
+  "scripts": {"test": "node --test tests/test_viewer_catalog.cjs", "test:browser": "node --test tests/viewer-discovery.browser.cjs"},
+  "devDependencies": {"playwright": "1.65.2"}
+}

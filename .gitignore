@@ -1,0 +1,15 @@
+.env
+.venv/
+var/
+__pycache__/
+*.py[cod]
+*.log
+
+.env.*
+!.env.example
+*.egg-info/
+build/
+dist/
+node_modules/
+.pytest_cache/
+.ruff_cache/

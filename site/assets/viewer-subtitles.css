@@ -1,0 +1,56 @@
+.reel-top .subtitle-control {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+.subtitle-control svg {
+  width: 24px;
+  height: 22px;
+}
+.subtitle-control.captions-off svg {
+  opacity: .68;
+}
+.subtitle-control select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+  color-scheme: dark;
+  font-size: 16px;
+}
+.subtitle-control:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.reel-subtitle {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  inset-inline: 10%;
+  bottom: max(17%, calc(52px + env(safe-area-inset-bottom, 0px)));
+  color: #fff;
+  text-align: center;
+  font: 600 clamp(16px, 2.4vh, 22px)/1.45 'DM Sans', system-ui, sans-serif;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.reel-recommend .reel-subtitle {
+  bottom: max(23%, 146px);
+}
+.reel-subtitle > span:not(:empty) {
+  padding: .05em .3em;
+  border-radius: 3px;
+  background: rgb(0 0 0 / 65%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .reel-recommend .reel-subtitle {
+    bottom: 30%;
+  }
+}
