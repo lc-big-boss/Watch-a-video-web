@@ -2,7 +2,7 @@
 
 本仓库负责观众首页、刷剧、字幕、购买和个人中心。页面在 `site/`，浏览器直接加载 HTML、CSS 和 JavaScript。
 
-联调时从同域的 `/docs/FRONTEND_AGENT.md` 查看页面流程，从 `/docs/frontend.openapi.json` 查看请求字段和返回值。源码在相邻的 [H5 接入手册](../server-api/docs/FRONTEND_AGENT.md) 和 [观众端 OpenAPI](../server-api/docs/frontend.openapi.json)。
+本仓库附有当前页面使用的[观众端接入手册](docs/FRONTEND_AGENT.md)和 [OpenAPI 接口文档](docs/frontend.openapi.json)。联调其他后端版本时，可从该站点的 `/docs/FRONTEND_AGENT.md` 和 `/docs/frontend.openapi.json` 获取对应版本。
 
 ## 独立预览
 

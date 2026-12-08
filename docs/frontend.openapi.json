@@ -1,0 +1,2658 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LumaReel 观众端 API",
+    "version": "1.2.0",
+    "description": "独立前端的公开业务契约。浏览器按同源相对路径调用。首个私有请求建立 HttpOnly 游客 Cookie，后续请求继续携带。支付回调和管理员操作由服务端负责。"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "externalDocs": {
+    "description": "独立前端 Agent 接入与验收手册",
+    "url": "/docs/FRONTEND_AGENT.md"
+  },
+  "security": [
+    {},
+    {
+      "visitor": []
+    },
+    {
+      "viewerAccount": []
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "检查服务和数据库",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/catalog/summaries": {
+      "get": {
+        "operationId": "listSummaries",
+        "summary": "公共片单、分类及支付能力开关",
+        "description": "封面可为站内相对路径。按 category_ids 过滤，用 categories 中的 labels 渲染。GET 可不携带游客身份。支持 If-None-Match。",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "使用同一 ETag 的已缓存公共摘要，响应体为空。"
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/catalog/shows/{show_id}": {
+      "get": {
+        "operationId": "getShow",
+        "summary": "取得该游客可看的分集、字幕和价格",
+        "description": "locked=true 时 url=null。整剧已购仍遵循每集的 locked/kind；外部目录项走 source_url。按返回的真实集号取集。",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "show_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Language",
+            "schema": {
+              "type": "string"
+            },
+            "description": "参与字幕默认选择。界面语言由前端管理。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/viewer/access": {
+      "get": {
+        "operationId": "getAccess",
+        "summary": "读取当前游客的整剧与单集权益",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/membership": {
+      "get": {
+        "operationId": "getMembership",
+        "summary": "读取当前账号的会员状态与可购买套餐",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/orders": {
+      "get": {
+        "operationId": "listOrders",
+        "summary": "列出本游客最近 100 笔订单",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrderSummary"
+                      }
+                    }
+                  },
+                  "required": [
+                    "orders"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createOrder",
+        "summary": "创建或复用收银台订单",
+        "description": "单集现金订单仅在 episode_purchase_enabled=true 的演示环境开放。会员需要观众登录，会员或充值重试沿用同一 request_id。Stripe 使用返回的 checkout_url 跳转。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrder"
+              },
+              "example": {
+                "type": "episode",
+                "show_id": "temptation",
+                "episode_number": 3,
+                "consent": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Checkout"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/orders/{oid}": {
+      "get": {
+        "operationId": "getOrder",
+        "summary": "查询本游客的订单状态",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "oid",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/demo/pay": {
+      "post": {
+        "operationId": "confirmDemoOrder",
+        "summary": "仅演示环境，模拟确认本游客订单",
+        "description": "真实支付由服务端接收 Stripe 的已签名回调。本操作不适用 Stripe。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "order_id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "order_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/viewing/pulse": {
+      "post": {
+        "operationId": "viewingPulse",
+        "summary": "记录当前可见播放片段的进度",
+        "description": "同一段播放保持 stream 不变；使用播放器的秒数。建议约每 4 秒发送，credited=true 后当段停止。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "show_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "episode": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "stream": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{8,100}$"
+                  },
+                  "position": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 86400
+                  }
+                },
+                "required": [
+                  "show_id",
+                  "episode",
+                  "stream",
+                  "position"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "credited": {
+                      "type": "boolean"
+                    },
+                    "day": {
+                      "type": "string",
+                      "format": "date"
+                    }
+                  },
+                  "required": [
+                    "credited",
+                    "day"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/playback/cos/{show_id}/{number}": {
+      "get": {
+        "operationId": "playCosEpisode",
+        "summary": "检查该集权益并跳转至限时 COS 媒体",
+        "description": "播放器直接使用详情返回的 url。此处的成功响应是重定向。",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "show_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "临时媒体地址",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/shows/{show_id}/engagement": {
+      "get": {
+        "operationId": "getEngagement",
+        "summary": "读取点赞、评论及本人的点赞状态",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "show_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Engagement"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/shows/{show_id}/like": {
+      "post": {
+        "operationId": "setLike",
+        "summary": "设置点赞状态",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "show_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "liked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "liked"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Engagement"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/shows/{show_id}/comments": {
+      "post": {
+        "operationId": "addComment",
+        "summary": "发表或重试同一条评论",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "show_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{8,96}$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 280
+                  }
+                },
+                "required": [
+                  "request_id",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Engagement"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/wallet": {
+      "get": {
+        "operationId": "getWallet",
+        "summary": "读取钱包、充值档、流水和任务",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wallet"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/wallet/checkin": {
+      "post": {
+        "operationId": "checkIn",
+        "summary": "UTC 当日签到",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {}
+              },
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/wallet/tasks/{task_id}/claim": {
+      "post": {
+        "operationId": "claimTask",
+        "summary": "领取已达标的任务",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {}
+              },
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/wallet/unlock": {
+      "post": {
+        "operationId": "unlockWithPoints",
+        "summary": "使用金币购买单集或整剧",
+        "description": "显式填写 scope 需要登录，整剧始终收全价。重复购买同一权益返回 charged_points=0。旧客户端省略 scope 时保留整剧购买。价格变更返回 409 price_changed。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "show_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "episode_number": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "episode",
+                      "show"
+                    ]
+                  },
+                  "expected_points": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "确认框展示的金币价格"
+                  },
+                  "consent": {
+                    "type": "boolean",
+                    "description": "观众同意后将金币消费记入推广统计"
+                  }
+                },
+                "required": [
+                  "show_id"
+                ],
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "scope"
+                      ],
+                      "properties": {
+                        "scope": {
+                          "const": "episode"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "episode_number"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "wallet": {
+                      "$ref": "#/components/schemas/Wallet"
+                    },
+                    "unlocked": {
+                      "type": "boolean"
+                    },
+                    "charged_points": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "wallet",
+                    "unlocked",
+                    "charged_points"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/wallet/gifts": {
+      "post": {
+        "operationId": "sendGift",
+        "summary": "给剧目送积分礼物",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{8,120}$"
+                  },
+                  "show_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "points": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 99999999
+                  }
+                },
+                "required": [
+                  "request_id",
+                  "show_id",
+                  "points"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "wallet": {
+                      "$ref": "#/components/schemas/Wallet"
+                    },
+                    "charged_points": {
+                      "type": "integer"
+                    },
+                    "already_sent": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "wallet",
+                    "charged_points",
+                    "already_sent"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/promotion/touch": {
+      "post": {
+        "operationId": "recordPromotionTouch",
+        "summary": "记录用户同意的推广来源或观看环节",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "consent"
+                ],
+                "properties": {
+                  "consent": {
+                    "type": "boolean"
+                  },
+                  "link": {
+                    "type": "string",
+                    "description": "落地推广码，记录 visit 时传入"
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "visit",
+                      "watch",
+                      "paywall",
+                      "checkout"
+                    ]
+                  },
+                  "legacy": {
+                    "type": "boolean",
+                    "description": "旧式推广码"
+                  },
+                  "attribution": {
+                    "$ref": "#/components/schemas/Attribution"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "recorded 指示是否成功归属",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "recorded"
+                  ],
+                  "properties": {
+                    "recorded": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/viewer/account": {
+      "get": {
+        "operationId": "getViewerAccount",
+        "summary": "查询当前观众身份",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewerAccount"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/viewer/account/register": {
+      "post": {
+        "operationId": "registerViewer",
+        "summary": "用当前游客身份注册并登录",
+        "description": "注册成功后保留当前游客的权益、订单和金币。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewerRegistration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewerAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "邮箱或密码格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "邮箱冲突或当前浏览器已登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "尝试过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/viewer/account/login": {
+      "post": {
+        "operationId": "loginViewer",
+        "summary": "登录已有观众账号",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewerLogin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewerAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "邮箱格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "邮箱或密码错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "尝试过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/viewer/account/logout": {
+      "post": {
+        "operationId": "logoutViewer",
+        "summary": "退出当前观众会话",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "null"
+                    }
+                  },
+                  "required": [
+                    "email"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/api/catalog": {
+      "get": {
+        "operationId": "getLegacyCatalog",
+        "summary": "兼容旧首页：按当前身份返回完整片库",
+        "description": "当前 H5 只在摘要接口返回 404 时使用。响应包含私人权益与分集详情。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyCatalog"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/media/cos/image/{name}": {
+      "get": {
+        "operationId": "getCosCover",
+        "summary": "按封面 URL 获取临时图片地址",
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}\\.(jpe?g|png|webp)$"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "临时媒体地址",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "visitor": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "lumareel",
+        "description": "由后端签发。新游客不需要预先设置 Cookie。已有订单和积分依赖发起交易时的同一 Cookie。"
+      },
+      "viewerAccount": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-lumareel-viewer",
+        "description": "后端在 HTTPS 下签发的账号 Cookie，有效期 30 天。本地 HTTP 名称带端口。浏览器同源自动携带。"
+      }
+    },
+    "schemas": {
+      "Attribution": {
+        "type": "object",
+        "properties": {
+          "fbclid": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "fbc": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "fbp": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "utm_source": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "utm_medium": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "utm_campaign": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "utm_content": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "utm_term": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "utm_id": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "campaign_id": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "adset_id": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "ad_id": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "placement": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "site_source_name": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "promotion_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{24}$",
+            "description": "兼容已有的推广码链接。新推广链接通过 /api/promotion/touch 记录。"
+          }
+        },
+        "description": "仅在用户明确同意广告衡量后传入；字段由当前访客的广告落地参数或相应 Cookie 得到。"
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error"
+        ]
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "labels": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "zh-CN": {
+                "type": "string"
+              },
+              "es": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "zh-CN",
+              "es"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "labels"
+        ]
+      },
+      "ShowSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_zh": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backdrop": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "source_rank": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_mode": {
+            "type": "string",
+            "enum": [
+              "reference_demo",
+              "owned"
+            ]
+          },
+          "total_episodes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pick_order": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "release_order": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "episode_count": {
+            "type": "integer"
+          },
+          "episode_ranges": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "已上架的集号范围，两端均包含。"
+          },
+          "first_episode_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "first_video_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "preview_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "第一集免费可播放视频的真实集号，无则 null。"
+          },
+          "free_count": {
+            "type": "integer"
+          },
+          "first_free_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "category_ids",
+          "episode_count",
+          "episode_ranges",
+          "first_episode_number",
+          "first_video_number",
+          "preview_number",
+          "free_count",
+          "first_free_number"
+        ]
+      },
+      "Catalog": {
+        "type": "object",
+        "properties": {
+          "shows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShowSummary"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
+          "payment_mode": {
+            "type": "string",
+            "enum": [
+              "demo",
+              "stripe"
+            ]
+          },
+          "episode_purchase_enabled": {
+            "type": "boolean"
+          },
+          "meta_mode": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "off",
+              "live"
+            ]
+          },
+          "pixel_id": {
+            "type": "string"
+          },
+          "click_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "最近有效点击的归因天数，由部署配置决定。"
+          }
+        },
+        "required": [
+          "shows",
+          "categories",
+          "payment_mode",
+          "episode_purchase_enabled",
+          "meta_mode",
+          "pixel_id",
+          "click_days"
+        ]
+      },
+      "Access": {
+        "type": "object",
+        "properties": {
+          "unlocked": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "当前游客已有整剧权益的剧目 ID。"
+          },
+          "episodes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "description": "按剧目的 ID 索引已购单集集号；缺少该键表示没有已购的本站视频集。"
+          }
+        },
+        "required": [
+          "unlocked",
+          "episodes"
+        ]
+      },
+      "Subtitle": {
+        "type": "object",
+        "properties": {
+          "lang": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lang",
+          "label",
+          "url"
+        ]
+      },
+      "Episode": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "video",
+              "external",
+              "source_locked"
+            ]
+          },
+          "free": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "unlocked": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subtitle"
+            }
+          },
+          "default_subtitle_lang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "poster": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number"
+          },
+          "source_url": {
+            "type": "string"
+          },
+          "source_price": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "description": "原站标示的价格，供外部剧集说明使用。"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "kind",
+          "free",
+          "locked",
+          "unlocked",
+          "url",
+          "subtitles",
+          "default_subtitle_lang"
+        ]
+      },
+      "Show": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_zh": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backdrop": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "source_rank": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_mode": {
+            "type": "string",
+            "enum": [
+              "reference_demo",
+              "owned"
+            ]
+          },
+          "total_episodes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pick_order": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "release_order": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "vip_enabled": {
+            "type": "boolean"
+          },
+          "preview_mode": {
+            "type": "string",
+            "enum": [
+              "first_n",
+              "individual"
+            ]
+          },
+          "free_episode_count": {
+            "type": "integer"
+          },
+          "price_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "货币最小单位，本产品支持两位小数币种。"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "episode_price_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "货币最小单位，本产品支持两位小数币种。"
+          },
+          "price_points": {
+            "type": "integer"
+          },
+          "local_unlock_available": {
+            "type": "boolean"
+          },
+          "unlocked": {
+            "type": "boolean"
+          },
+          "membership_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "当前剧目可按会员期限播放时提供。含受会员期限覆盖的视频和字幕详情应在到期前失效。"
+          },
+          "unlocked_episodes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Episode"
+            }
+          },
+          "episode_price_points": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "单集金币价，零表示未开放单买。"
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选的原站剧目链接，用于跳转。"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "category_ids",
+          "vip_enabled",
+          "preview_mode",
+          "free_episode_count",
+          "price_cents",
+          "currency",
+          "episode_price_cents",
+          "price_points",
+          "local_unlock_available",
+          "unlocked",
+          "unlocked_episodes",
+          "episodes",
+          "episode_price_points"
+        ]
+      },
+      "ShowDetail": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "$ref": "#/components/schemas/Show"
+          }
+        },
+        "required": [
+          "show"
+        ]
+      },
+      "Membership": {
+        "type": "object",
+        "required": [
+          "active",
+          "expires_at",
+          "plans"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "amount_cents",
+                "currency",
+                "enabled"
+              ],
+              "properties": {
+                "id": {
+                  "enum": [
+                    "week",
+                    "month",
+                    "quarter",
+                    "year"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "amount_cents": {
+                  "type": "integer"
+                },
+                "currency": {
+                  "const": "USD"
+                },
+                "enabled": {
+                  "const": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "show_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "show_title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "cancelled"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "show",
+              "episode",
+              "topup",
+              "membership"
+            ]
+          },
+          "episode_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "points": {
+            "type": "integer"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "货币最小单位，本产品支持两位小数币种。"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "demo",
+              "stripe"
+            ]
+          },
+          "package_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "consent": {
+            "type": "boolean"
+          },
+          "pixel_enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "show_id",
+          "show_title",
+          "status",
+          "type",
+          "episode_number",
+          "points",
+          "amount_cents",
+          "currency",
+          "created_at",
+          "paid_at",
+          "provider",
+          "package_id",
+          "event_id",
+          "consent",
+          "pixel_enabled"
+        ]
+      },
+      "OrderSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "show_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "show_title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "cancelled"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "show",
+              "episode",
+              "topup",
+              "membership"
+            ]
+          },
+          "episode_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "points": {
+            "type": "integer"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "货币最小单位，本产品支持两位小数币种。"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "demo",
+              "stripe"
+            ]
+          },
+          "package_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "show_id",
+          "show_title",
+          "status",
+          "type",
+          "episode_number",
+          "points",
+          "amount_cents",
+          "currency",
+          "created_at",
+          "paid_at",
+          "provider",
+          "package_id"
+        ]
+      },
+      "OrderResult": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          }
+        },
+        "required": [
+          "order"
+        ]
+      },
+      "CreateOrder": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "show"
+                ],
+                "default": "show"
+              },
+              "show_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "episode_number": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "可选，指定发起购买的集号以校验其可售性；商品仍为整剧。"
+              },
+              "consent": {
+                "type": "boolean"
+              },
+              "attribution": {
+                "$ref": "#/components/schemas/Attribution"
+              },
+              "source_url": {
+                "type": "string"
+              },
+              "promotion_tracked": {
+                "type": "boolean",
+                "description": "使用本站最近有效点击记录时传 true。"
+              }
+            },
+            "required": [
+              "show_id"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "package_id"
+                  ]
+                },
+                {
+                  "required": [
+                    "membership_plan_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "episode"
+                ]
+              },
+              "show_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "episode_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "consent": {
+                "type": "boolean"
+              },
+              "attribution": {
+                "$ref": "#/components/schemas/Attribution"
+              },
+              "source_url": {
+                "type": "string"
+              },
+              "promotion_tracked": {
+                "type": "boolean",
+                "description": "使用本站最近有效点击记录时传 true。"
+              }
+            },
+            "required": [
+              "type",
+              "show_id",
+              "episode_number"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "package_id"
+                  ]
+                },
+                {
+                  "required": [
+                    "membership_plan_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "topup"
+                ],
+                "default": "topup"
+              },
+              "package_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "request_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{8,120}$"
+              },
+              "consent": {
+                "type": "boolean"
+              },
+              "attribution": {
+                "$ref": "#/components/schemas/Attribution"
+              },
+              "source_url": {
+                "type": "string"
+              },
+              "promotion_tracked": {
+                "type": "boolean",
+                "description": "使用本站最近有效点击记录时传 true。"
+              }
+            },
+            "required": [
+              "package_id",
+              "request_id"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "show_id"
+                  ]
+                },
+                {
+                  "required": [
+                    "membership_plan_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "membership"
+              },
+              "membership_plan_id": {
+                "enum": [
+                  "week",
+                  "month",
+                  "quarter",
+                  "year"
+                ]
+              },
+              "request_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{8,120}$"
+              },
+              "consent": {
+                "type": "boolean"
+              },
+              "attribution": {
+                "$ref": "#/components/schemas/Attribution"
+              },
+              "source_url": {
+                "type": "string"
+              },
+              "promotion_tracked": {
+                "type": "boolean",
+                "description": "使用本站最近有效点击记录时传 true。"
+              }
+            },
+            "required": [
+              "membership_plan_id",
+              "request_id"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "package_id"
+                  ]
+                },
+                {
+                  "required": [
+                    "show_id"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "description": "每笔订单只选择一部剧、一个积分包或一个会员套餐。金额、币种与权益由服务端决定。",
+        "properties": {
+          "require_account": {
+            "type": "boolean",
+            "description": "当前 H5 结账传 true，登录失效返回 401。购买会员始终需要登录。"
+          }
+        },
+        "type": "object"
+      },
+      "Checkout": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          },
+          "checkout_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_mode": {
+            "type": "string",
+            "enum": [
+              "demo",
+              "stripe"
+            ]
+          }
+        },
+        "required": [
+          "order",
+          "checkout_url",
+          "payment_mode"
+        ]
+      },
+      "Comment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "created_at"
+        ]
+      },
+      "Engagement": {
+        "type": "object",
+        "properties": {
+          "liked": {
+            "type": "boolean"
+          },
+          "like_count": {
+            "type": "integer"
+          },
+          "comment_count": {
+            "type": "integer"
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            }
+          }
+        },
+        "required": [
+          "liked",
+          "like_count",
+          "comment_count",
+          "comments"
+        ]
+      },
+      "Task": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "starter"
+            ]
+          },
+          "reward": {
+            "type": "integer"
+          },
+          "progress": {
+            "type": "integer"
+          },
+          "goal": {
+            "type": "integer"
+          },
+          "claimable": {
+            "type": "boolean"
+          },
+          "claimed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "group",
+          "reward",
+          "progress",
+          "goal",
+          "claimable",
+          "claimed"
+        ]
+      },
+      "Wallet": {
+        "type": "object",
+        "properties": {
+          "balance": {
+            "type": "integer"
+          },
+          "ledger": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "delta": {
+                  "type": "integer"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "order_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "show_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "episode_number": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "流水关联的分集，其他流水可为空。"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "description",
+                "delta",
+                "created_at",
+                "order_id",
+                "show_id",
+                "episode_number"
+              ]
+            }
+          },
+          "checked_in_today": {
+            "type": "boolean"
+          },
+          "checkin_timezone": {
+            "type": "string",
+            "enum": [
+              "UTC"
+            ]
+          },
+          "checkin_reward": {
+            "type": "integer"
+          },
+          "checkin_dates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "calendar_today": {
+            "type": "string",
+            "format": "date"
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string"
+                },
+                "points": {
+                  "type": "integer"
+                },
+                "amount_cents": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "货币最小单位，本产品支持两位小数币种。"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "bonus_points": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "已包含在 points 总额中的赠币。"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "points",
+                "amount_cents",
+                "currency",
+                "available",
+                "bonus_points",
+                "enabled"
+              ]
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            }
+          },
+          "unlocked": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "balance",
+          "ledger",
+          "checked_in_today",
+          "checkin_timezone",
+          "checkin_reward",
+          "checkin_dates",
+          "calendar_today",
+          "packages",
+          "tasks",
+          "unlocked"
+        ]
+      },
+      "RewardResult": {
+        "type": "object",
+        "properties": {
+          "wallet": {
+            "$ref": "#/components/schemas/Wallet"
+          },
+          "awarded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "wallet",
+          "awarded"
+        ]
+      },
+      "ViewerAccount": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email",
+            "description": "游客或退出后为 null。"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "ViewerLogin": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "ViewerRegistration": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "LegacyCatalog": {
+        "type": "object",
+        "properties": {
+          "shows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Show"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
+          "payment_mode": {
+            "type": "string",
+            "enum": [
+              "demo",
+              "stripe"
+            ]
+          },
+          "episode_purchase_enabled": {
+            "type": "boolean"
+          },
+          "meta_mode": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "off",
+              "live"
+            ]
+          },
+          "pixel_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shows",
+          "categories",
+          "payment_mode",
+          "episode_purchase_enabled",
+          "meta_mode",
+          "pixel_id"
+        ]
+      }
+    },
+    "responses": {
+      "ApiError": {
+        "description": "按 HTTP 状态与业务 code 分支；error 为显示信息。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  }
+}
