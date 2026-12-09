@@ -42,6 +42,37 @@ test('a failed request can be retried', async () => {
   assert.equal(attempts, 2);
 });
 
+test('a playback retry refreshes running details and keeps the newer access result', async () => {
+  const requests = [];
+  const cache = createViewerCatalog((url, payload, signal) =>
+    new Promise((resolve) => requests.push({url, signal, resolve})));
+  const before = cache.show('series');
+  const controller = new AbortController();
+  const retry = cache.show('series', {fresh: true, signal: controller.signal});
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].signal, controller.signal);
+  requests[1].resolve({show: {unlocked: false}});
+  requests[0].resolve({show: {unlocked: true}});
+  for (const result of await Promise.all([retry, before, cache.show('series')]))
+    assert.equal(result.unlocked, false);
+  assert.equal(requests.length, 2);
+});
+
+test('switching episodes does not join an aborted playback retry', async () => {
+  let requests = 0;
+  const cache = createViewerCatalog((url, payload, signal) => {
+    requests++;
+    if (!signal) return Promise.resolve({show: {id: 'series'}});
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  });
+  const controller = new AbortController();
+  const stopped = assert.rejects(cache.show('series', {fresh: true, signal: controller.signal}), /aborted/);
+  controller.abort();
+  assert.equal((await cache.show('series')).id, 'series');
+  await stopped;
+  assert.equal(requests, 2);
+});
+
 test('only an actual 404 selects the private legacy catalog and checkout refreshes it once', async () => {
   const calls = [];
   let paid = false;

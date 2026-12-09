@@ -241,9 +241,11 @@ function orderMarkup(orders) {
         });
         return `<details class="account-order"><summary><span><strong>${esc(order.type === 'membership' ? ui(order.show_title) : order.show_title)}</strong>
       <small>${esc(order.type === 'membership' ? ui('Membership') : order.type === 'topup' ? 'Point purchase' : order.type === 'episode' ? 'Episode ' + order.episode_number : 'Series pass')} · ${esc(date)}</small></span>
-      <span><b>${esc(price(order.amount_cents, order.currency))}</b><small class="order-${esc(order.status)}">${esc(status)}</small></span></summary>
-      <dl><dt>Order ID</dt><dd>${esc(order.id)}</dd><dt>Payment</dt><dd>${order.provider === 'demo' ? 'Local demo' : 'Stripe Checkout'}</dd>
-      ${order.paid_at ? ' <dt>Paid at</dt><dd>' + esc(new Date(order.paid_at).toLocaleString()) + '</dd>' : ''}</dl></details>`;
+      <span><b>${esc(price(order.amount_cents, order.currency))}</b><small class="order-${esc(order.status)}">${esc(ui(status))}</small></span></summary>
+      <dl><dt>${esc(ui('Order ID'))}</dt><dd>${esc(order.id)}</dd><dt>${esc(ui('Payment'))}</dt><dd>${esc(ui(order.provider === 'demo' ? 'Local demo' : 'Stripe Checkout'))}</dd>
+      ${order.paid_at ? ' <dt>' + esc(ui('Paid at')) + '</dt><dd>' + esc(new Date(order.paid_at).toLocaleString()) + '</dd>' : ''}</dl>
+      ${order.status === 'pending' ? '<button type="button" class="btn alt" data-action="check-order" data-order="' +
+        esc(order.id) + '">' + esc(ui('Check payment status')) + '</button>' : ''}</details>`;
       })
       .join('') +
     '</div>'
@@ -310,11 +312,7 @@ function renderAccountPage(tab, refresh = true) {
   else if (tab === 'settings')
     content =
       accountHead('Settings', '#/library') +
-      '<div class="account-menu"><button type="button" data-action="privacy" class="account-row">' +
-      icon('settings') +
-      '<span>' + ui('Advertising preferences') + '</span>' +
-      icon('right') +
-      '</button>' +
+      '<div class="account-menu">' +
       accountRow('#/library/help', 'bag', 'Purchases & help') +
       '</div>' +
       '<div class="account-info"><h2>' + ui('Viewing and purchases') + '</h2><p>' +

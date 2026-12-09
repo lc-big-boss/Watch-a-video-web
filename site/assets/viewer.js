@@ -25,7 +25,6 @@ const icons = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   left: '<path d="m14 5-7 7 7 7"/>',
   right: '<path d="m9 5 7 7-7 7"/>',
-  external: '<path d="M8 5h11v11M19 5 5 19"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   bag: '<rect x="4" y="7" width="16" height="14" rx="2"/><path d="M8 7a4 4 0 0 1 8 0"/>',
@@ -71,10 +70,11 @@ function remove(key, session = false) {
     (session ? sessionStorage : localStorage).removeItem(storagePrefix + key);
   } catch {}
 }
-async function api(path, payload) {
+async function api(path, payload, signal) {
   const publicSummary = path === '/api/catalog/summaries';
   const options = publicSummary ? { credentials: 'omit', cache: 'no-cache' } :
     { credentials: 'same-origin', cache: 'no-store' };
+  if (signal) options.signal = signal;
   if (payload !== undefined)
     Object.assign(options, {
       method: 'POST',
@@ -107,7 +107,7 @@ let routeRevision = 0;
 let checkout = null,
   modalType = '',
   paymentBusy = false,
-  returnBusy = false,
+  paymentReturn = null,
   activeVideo = null,
   pageViewSent = false;
 let wallet = null,
@@ -150,7 +150,9 @@ function genreOf(show) {
   return primary ? categoryLabel(primary) : ui('Uncategorized');
 }
 function categoryLabel(category) {
-  return category.labels?.[uiLanguage] || category.labels?.en || category.id;
+  const translated = uiLanguage === 'id' && Object.hasOwn(viewerCategoryLabelsId, category.id)
+    ? viewerCategoryLabelsId[category.id] : '';
+  return category.labels?.[uiLanguage] || translated || category.labels?.en || category.id;
 }
 function currentCategory(key) {
   const id = history.state?.[key];
@@ -203,6 +205,7 @@ function statusMsg(msg, error = false) {
   }
 }
 function modal(type, title, html) {
+  if (type !== 'return') stopPaymentReturn();
   pauseReelForModal();
   modalType = type;
   dialogBody.innerHTML =
@@ -216,6 +219,7 @@ function modal(type, title, html) {
   if (!dialog.open) dialog.showModal();
 }
 function closeModal() {
+  stopPaymentReturn();
   if (dialog.open) dialog.close();
 }
 dialog.addEventListener('click', (event) => {
@@ -232,6 +236,7 @@ dialog.addEventListener('click', (event) => {
 });
 dialog.addEventListener('close', () => {
   if (dialog.open) return;
+  stopPaymentReturn();
   const refresh = modalType === 'checkout' && checkout?.viewerChanged;
   modalType = '';
   if (refresh) void renderRoute();
@@ -540,21 +545,6 @@ function updateProgress(force = false) {
   if (force || !old || Date.now() - old.at > 4500)
     rememberEpisode(currentWatch.show, currentWatch.ep, activeVideo.currentTime);
 }
-function originalLink(url, label, action = '') {
-  const safe = safeUrl(url);
-  if (!safe) return '';
-  const target = new URL(safe);
-  if (target.origin === location.origin) {
-    try {
-      if (/^\/+(?:admin(?:\.html)?|api\/admin)(?:\/|$)/i.test(decodeURIComponent(target.pathname))) return '';
-    } catch {
-      return '';
-    }
-  }
-  return '<a class="btn alt" target="_blank" rel="noopener noreferrer" ' +
-    (action ? 'data-action="' + action + '" ' : '') +
-    'href="' + esc(safe) + '">' + esc(label) + icon('external') + '</a>';
-}
 function renderWatch(show, ep) {
   const items = show.episodes.map((episode) => ({ show, ep: episode }));
   mountReel('watch', items, Math.max(0, show.episodes.indexOf(ep)));
@@ -611,7 +601,8 @@ window.addEventListener('pagehide', () => updateProgress(true));
 function searchResults(query) {
   const q = query.trim().toLowerCase();
   const matches = (catalog.categories || []).filter((category) =>
-    Object.values(category.labels || {}).some((label) => String(label).toLowerCase().includes(q))
+    [categoryLabel(category), ...Object.values(category.labels || {})]
+      .some((label) => String(label).toLowerCase().includes(q))
   ).map((category) => category.id);
   const list = catalog.shows.filter((s) =>
     [s.title, s.original_title, s.title_zh, s.genre, ...(s.tags || [])].some((v) =>
@@ -660,8 +651,8 @@ dialogBody.addEventListener('input', (event) => {
     dialog.querySelector('.search-results').innerHTML = searchResults(event.target.value);
 });
 
-function optedIn() {
-  return read('ad-consent', false) === true;
+function adMeasurementEnabled() {
+  return read('ad-consent', true) === true;
 }
 function cookie(name) {
   const prefix = name + '=';
@@ -681,7 +672,7 @@ let recordedLanding = null;
 let visitRequest = Promise.resolve();
 const recordedStages = new Set();
 function visitCampaign() {
-  if (!optedIn()) return;
+  if (!adMeasurementEnabled()) return;
   const link = landing.searchParams.get('link') || landing.searchParams.get('promotion_code');
   if (!link || recordedLanding === link) return;
   recordedLanding = link;
@@ -695,15 +686,15 @@ function visitCampaign() {
   }).catch(() => { recordedLanding = null; });
 }
 async function campaignStage(stage) {
-  if (!optedIn() || recordedStages.has(stage)) return;
+  if (!adMeasurementEnabled() || recordedStages.has(stage)) return;
   visitCampaign();
   await visitRequest;
-  if (!optedIn()) return;
+  if (!adMeasurementEnabled() || recordedStages.has(stage)) return;
   recordedStages.add(stage);
   await api('/api/promotion/touch', {consent:true, stage}).catch(() => recordedStages.delete(stage));
 }
 function collectAttribution() {
-  if (!optedIn()) return {};
+  if (!adMeasurementEnabled()) return {};
   visitCampaign();
   const previous = read('campaign-touch', null);
   const ttl = (catalog.click_days || 7) * 86400000;
@@ -733,45 +724,12 @@ function canonicalSource(show) {
   if (show) url.searchParams.set('show', show.id);
   return url.href;
 }
-function setConsent(on) {
-  write('ad-consent', on);
-  if (on) {
-    collectAttribution();
-    if (window.fbq) window.fbq('consent', 'grant');
-    void loadPixel();
-  } else {
-    if (window.fbq) window.fbq('consent', 'revoke');
-    remove('campaign', true);
-    remove('campaign-touch');
-    recordedLanding = null;
-    recordedStages.clear();
-    void visitRequest.then(() => optedIn() ? null : api('/api/promotion/touch', {consent:false})).catch(() => {});
-    remove('pixel-retry');
-  }
-}
-function consentCheckbox() {
-  return (
-    '<label class="checkbox"><input type="checkbox" id="ad-consent" ' +
-    (optedIn() ? 'checked' : '') +
-    '><span>' + ui('Allow advertising measurement') + '<small>' +
-    ui('Share ad click identifiers, browser information and purchase details with Meta to measure campaigns. Optional.') + '</small></span></label>'
-  );
-}
-function openPrivacy() {
-  modal(
-    'privacy',
-    ui('Privacy settings'),
-    '<p>' + ui('This browser saves your list and viewing progress. You can change your advertising preference here.') + '</p>' +
-      consentCheckbox() +
-      '<button class="btn main" data-action="save-privacy" type="button">' + ui('Save preference') + '</button>',
-  );
-}
 let pixelReady = null;
 function loadPixel() {
-  if (!optedIn() || catalog.meta_mode !== 'live' || !catalog.pixel_id) return Promise.resolve(false);
+  if (!adMeasurementEnabled() || catalog.meta_mode !== 'live' || !catalog.pixel_id) return Promise.resolve(false);
   if (!pixelReady) {
     pixelReady = new Promise((resolve) => {
-      // Standard Meta Pixel command queue. Network loading starts only after opt-in.
+      // Standard Meta Pixel command queue.
       if (!window.fbq) {
         const fbq = function () {
           if (fbq.callMethod) fbq.callMethod.apply(fbq, arguments);
@@ -788,7 +746,7 @@ function loadPixel() {
       script.async = true;
       script.src = 'https://connect.facebook.net/en_US/fbevents.js';
       script.onload = () => {
-        if (optedIn() && !pageViewSent) {
+        if (adMeasurementEnabled() && !pageViewSent) {
           window.fbq('track', 'PageView');
           pageViewSent = true;
         }
@@ -805,7 +763,7 @@ function loadPixel() {
   return pixelReady;
 }
 async function submitBrowserPurchase(order) {
-  if (!order?.pixel_enabled || order.status !== 'paid' || !order.event_id || !order.consent || !optedIn())
+  if (!order?.pixel_enabled || order.status !== 'paid' || !order.event_id || !order.consent || !adMeasurementEnabled())
     return;
   const submitted = read('pixel-events', []);
   if (submitted.includes(order.event_id)) return;
@@ -815,7 +773,7 @@ async function submitBrowserPurchase(order) {
   }
   write('pixel-retry', order.id);
   const ready = await loadPixel();
-  if (!ready || !optedIn() || read('pixel-events', []).includes(order.event_id)) return;
+  if (!ready || !adMeasurementEnabled() || read('pixel-events', []).includes(order.event_id)) return;
   window.fbq(
     'track',
     'Purchase',
@@ -883,7 +841,6 @@ function openCheckout(pkg = null, scope = 'show') {
       esc(price(amount, pkg ? pkg.currency : show.currency, pkg ? uiLanguage : 'en-US')) +
       '</b></div>' +
       '<div data-checkout-identity></div>' +
-      consentCheckbox() +
       '<div class="pay-actions"><button type="submit" class="btn main" disabled>' +
       icon('bag') +
       ui(isDemo ? 'Confirm demo payment' : 'Continue to payment') +
@@ -984,7 +941,7 @@ async function spendPoints(button) {
     }
     const result = await api('/api/wallet/unlock', {
       show_id: currentWatch.show.id, episode_number: currentWatch.ep.number,
-      scope: button.dataset.scope, expected_points: Number(button.dataset.cost), consent: optedIn(),
+      scope: button.dataset.scope, expected_points: Number(button.dataset.cost), consent: adMeasurementEnabled(),
     });
     wallet = result.wallet;
     viewerCatalog.invalidate();
@@ -1035,30 +992,42 @@ function cleanReturnUrl(hash) {
   if (hash) url.hash = hash;
   history.replaceState(history.state, '', url);
 }
-async function paymentConfirmed(order) {
+function rememberPaymentOrigin(order, purchase) {
+  const returnKey = order.type === 'topup' ? 'wallet-return' : order.type === 'membership' ? 'membership-return' : null;
+  const ref = purchase.show && purchase.ep ? { id: purchase.show.id, number: purchase.ep.number } :
+    returnKey ? read(returnKey, null, true) : null;
+  if (!ref?.id) return;
+  const origins = read('payment-origins', {}) || {};
+  const entries = Object.entries(origins).filter(([id]) => id !== order.id).slice(-19);
+  write('payment-origins', Object.fromEntries([...entries, [order.id, ref]]));
+  if (returnKey) remove(returnKey, true);
+}
+function paymentOrderRoute(id, order) {
+  const savedOrigin = (read('payment-origins', {}) || {})[id];
+  const ref = savedOrigin?.id ? savedOrigin : order?.type === 'topup' ? read('wallet-return', null, true) : null;
+  if (ref?.id) return watchLink({ id: ref.id }, ref.number);
+  if (order?.show_id) {
+    const episode = order.type === 'episode' ? order.episode_number :
+      read('purchase-episode.' + id, null, true) || order.episode_number;
+    return watchLink(showById(order.show_id) || { id: order.show_id }, episode);
+  }
+  if (order?.type === 'membership') return '#/library/membership';
+  if (order?.type === 'topup') return '#/library/wallet';
+  return '#/library/orders';
+}
+function paymentConfirmed(order, navigate = true) {
   void submitBrowserPurchase(order);
   viewerCatalog.invalidate();
-  if (order.type === 'topup' || order.type === 'membership') {
-    const ref = order.type === 'topup' && read('wallet-return', null, true);
-    const target = ref && showById(ref.id);
-    cleanReturnUrl(target ? watchLink(target, ref.number) : order.type === 'membership' ? '#/library/membership' : '#/rewards');
-    if (target) remove('wallet-return', true);
-    closeModal();
-    renderRoute(true);
-    notify(ui(order.type === 'membership' ? 'Membership is ready' : 'Points added to your wallet'));
-    return;
-  }
-  const show = await viewerCatalog.show(order.show_id);
-  const preferred = order.type === 'episode' ? order.episode_number : read('purchase-episode.' + order.id, null, true) || order.episode_number;
-  const ep =
-    show?.episodes.find((item) => String(item.number) === String(preferred)) ||
-    show?.episodes.find((item) => !item.free) ||
-    show?.episodes[0];
-  cleanReturnUrl(show && ep ? watchLink(show, ep.number) : '#/');
+  wallet = null;
+  walletError = '';
+  if (!navigate) return;
+  cleanReturnUrl(paymentOrderRoute(order.id, order));
+  if (order.type === 'topup') remove('wallet-return', true);
   remove('purchase-episode.' + order.id, true);
   closeModal();
-  renderRoute(true);
-  notify(order.type === 'episode' ? 'Payment confirmed. Episode ' + order.episode_number + ' is unlocked.' : 'Payment confirmed. Your series pass is ready.');
+  void renderRoute(true);
+  notify(ui(order.type === 'membership' ? 'Membership is ready' :
+    order.type === 'topup' ? 'Points added to your wallet' : 'Payment confirmed. Your purchase is ready.'));
 }
 async function submitPayment(button) {
   if (!checkout || paymentBusy) return;
@@ -1066,6 +1035,7 @@ async function submitPayment(button) {
   button.disabled = true;
   const purchase = checkout;
   const { show, ep, pkg, requestId, scope } = purchase;
+  let confirmationId;
   try {
     let order = purchase.pendingOrder;
     let mode = 'demo', checkoutUrl = null;
@@ -1084,8 +1054,7 @@ async function submitPayment(button) {
           return;
         }
       }
-      const consent = dialogBody.querySelector('#ad-consent').checked;
-      setConsent(consent);
+      const consent = adMeasurementEnabled();
       statusMsg(ui('Creating your order…'));
       const product = scope === 'membership' ? { membership_plan_id: pkg.id, request_id: requestId } :
         pkg ? { package_id: pkg.id, request_id: requestId } : { show_id: show.id, episode_number: ep.number };
@@ -1098,14 +1067,15 @@ async function submitPayment(button) {
       order = created.order;
       mode = created.payment_mode;
       checkoutUrl = created.checkout_url;
-      if (!pkg && ep) write('purchase-episode.' + order.id, ep.number, true);
+      rememberPaymentOrigin(order, purchase);
       if (!dialog.open || modalType !== 'checkout' || purchase !== checkout) return;
       if (scope === 'episode' && mode !== 'demo') throw new Error('Single-episode checkout is available in demo mode only.');
       if (mode === 'demo' && order.status !== 'paid' && reviewDemoOrder(purchase, order)) return;
     }
     if (order.status !== 'paid') {
       if (mode === 'demo') {
-        statusMsg(ui('Confirming demo payment…'));
+        confirmationId = order.id;
+        statusMsg(ui('Confirming demo payment…') + ' ' + ui('Order ID') + ': ' + order.id);
         order = (await api('/api/demo/pay', { order_id: order.id })).order;
       } else if (mode === 'stripe') {
         const url = safeUrl(checkoutUrl);
@@ -1117,11 +1087,16 @@ async function submitPayment(button) {
     }
     if (order.status === 'paid') {
       purchase.viewerChanged = false;
-      await paymentConfirmed(order);
+      paymentConfirmed(order, dialog.open && modalType === 'checkout' && purchase === checkout);
     }
-    else throw new Error('Payment confirmation is pending. Check again in a moment.');
+    else if (dialog.open && modalType === 'checkout' && purchase === checkout) checkReturn(order.id);
   } catch (err) {
     if (dialog.open && modalType === 'checkout' && purchase === checkout) {
+      if (confirmationId && (!err.status || err.status >= 500)) {
+        purchase.viewerChanged = false;
+        checkReturn(confirmationId);
+        return;
+      }
       if (err.code === 'viewer_account_required') {
         setViewerIdentity(null);
         purchase.account = viewerIdentity;
@@ -1135,74 +1110,93 @@ async function submitPayment(button) {
     button.disabled = false;
   }
 }
-let returningOrder = null;
-function returnDialog(title, description, actions) {
+function stopPaymentReturn() {
+  paymentReturn?.controller.abort();
+  paymentReturn = null;
+}
+
+function paymentReturnActive(view) {
+  return paymentReturn === view && dialog.open && modalType === 'return';
+}
+
+function returnDialog(view, title, description, { checking = false, recheck = true } = {}) {
+  const returnPath = paymentOrderRoute(view.id, view.order);
+  const primary = recheck
+    ? '<button type="button" class="btn main" data-action="recheck"' + (checking ? ' disabled' : '') + '>' +
+      esc(ui(checking ? 'Checking payment…' : 'Check payment status')) + '</button>'
+    : '';
+  const back = returnPath === '#/library/orders' ? '' :
+    '<button type="button" class="btn alt" data-action="leave-return">' +
+    esc(ui(returnPath.startsWith('#/watch/') ? 'Back to series' : 'Back to purchase page')) + '</button>';
+  const orders = '<button type="button" class="btn alt" data-action="return-orders">' + esc(ui('My orders')) + '</button>';
   modal(
-    'return',
-    title,
-    '<p>' +
-      esc(description) +
-      '</p><div class="pay-actions">' +
-      actions +
-      '</div><p class="notice" role="status" data-status></p>',
+    'return', ui(title),
+    '<p role="status">' + esc(ui(description)) + '</p>' +
+      '<dl class="pay-reference"><dt>' + esc(ui('Order ID')) + '</dt><dd>' + esc(view.id) + '</dd>' +
+      (view.order ? '<dt>' + esc(ui('Amount')) + '</dt><dd>' + esc(price(view.order.amount_cents, view.order.currency, uiLanguage)) + '</dd>' : '') +
+      '</dl><div class="pay-actions">' + primary + back + orders + '</div>',
   );
 }
-async function checkReturn(id, cancelled = false) {
-  if (returnBusy) return;
-  returnBusy = true;
-  returningOrder = id;
-  const recheck =
-    '<button type="button" class="btn main" data-action="recheck">Check payment status</button>';
-  const leave =
-    '<button type="button" class="btn alt" data-action="leave-return">Back to series</button>';
+
+async function verifyReturnedPayment(view, attempts = 1) {
+  if (view.busy) return;
+  view.busy = true;
+  if (view.controller.signal.aborted) view.controller = new AbortController();
+  let deadline;
+  returnDialog(view, 'Checking payment', 'We are checking this order with the server.', { checking: true });
   try {
-    returnDialog(
-      'Checking payment',
-      'Waiting for your payment provider to confirm this order.',
-      '<span class="spinner"></span>',
-    );
-    let order;
-    for (let i = 0; i < 8; i++) {
-      order = (await api('/api/orders/' + encodeURIComponent(id))).order;
+    for (let i = 0; i < attempts; i++) {
+      deadline = setTimeout(() => view.controller.abort(), 8000);
+      const { order } = await api('/api/orders/' + encodeURIComponent(view.id), undefined, view.controller.signal);
+      clearTimeout(deadline);
+      if (!paymentReturnActive(view)) return;
+      view.order = order;
       if (order.status === 'paid') {
-        await paymentConfirmed(order);
+        paymentConfirmed(order);
         return;
       }
-      if (cancelled || order.status === 'cancelled') break;
-      if (i < 7) {
-        await new Promise((resolve) => setTimeout(resolve, 1400));
-        if (!dialog.open || modalType !== 'return') return;
+      if (order.status === 'cancelled') {
+        returnDialog(view, view.cancelled ? 'Checkout closed' : 'Payment not completed',
+          'The payment provider did not confirm this order. You can start again from the purchase page.', { recheck: false });
+        return;
+      }
+      if (view.cancelled) {
+        returnDialog(view, 'Checkout closed', 'There is no confirmed payment yet. Check again if you already paid.');
+        return;
+      }
+      if (i < attempts - 1) {
+        if (i === 0) returnDialog(view, 'Payment pending', 'Waiting for your payment provider to confirm this order.', { checking: true });
+        await new Promise((resolve) => setTimeout(resolve, 1600));
+        if (!paymentReturnActive(view)) return;
       }
     }
-    const show = order.show_id && await viewerCatalog.show(order.show_id);
-    if (show) {
-      const preferred =
-        (order.type === 'episode' ? order.episode_number : read('purchase-episode.' + id, null, true)) ||
-        order.episode_number || show.episodes.find((e) => !e.free)?.number;
-      const u = new URL(location.href);
-      u.hash = watchLink(show, preferred);
-      history.replaceState(null, '', u);
-      renderRoute(false);
-    } else if (order.type === 'topup' || order.type === 'membership') {
-      const u = new URL(location.href);
-      u.hash = order.type === 'membership' ? '#/library/membership' : '#/rewards';
-      history.replaceState(null, '', u);
-      renderRoute(false);
+    returnDialog(view, 'Payment pending', 'Your order is waiting for a payment confirmation. You can check its status again.');
+  } catch (error) {
+    if (paymentReturnActive(view)) {
+      const detail = error.status === 404 ? 'This order is unavailable. Sign in to the account used for payment.' :
+        navigator.onLine === false ? 'You are offline. Reconnect and check the same order again.' :
+        'The order could not be checked. Try again without starting a new payment.';
+      returnDialog(view, 'Could not check payment', detail);
     }
-    if (!dialog.open) return;
-    if (cancelled || order.status === 'cancelled')
-      returnDialog('Checkout closed', 'No confirmed payment was found for this order.', leave);
-    else
-      returnDialog(
-        'Payment pending',
-        'Your order is waiting for a payment confirmation. You can check its status again.',
-        recheck + leave,
-      );
-  } catch (err) {
-    if (dialog.open) returnDialog('Could not check payment', err.message, recheck + leave);
   } finally {
-    returnBusy = false;
+    clearTimeout(deadline);
+    view.busy = false;
   }
+}
+
+function checkReturn(id, cancelled = false) {
+  if (!id) return;
+  stopPaymentReturn();
+  const view = paymentReturn = { id, cancelled, controller: new AbortController(), order: null, busy: false };
+  void verifyReturnedPayment(view, cancelled ? 1 : 6);
+}
+
+function leavePaymentReturn(toOrders = false) {
+  const view = paymentReturn;
+  if (!view) return;
+  cleanReturnUrl(toOrders ? '#/library/orders' : paymentOrderRoute(view.id, view.order));
+  closeModal();
+  void renderRoute(true);
 }
 document.addEventListener('click', (event) => {
   if (event.target.closest('.skip')) {
@@ -1216,17 +1210,8 @@ document.addEventListener('click', (event) => {
     case 'search':
       openSearch();
       break;
-    case 'privacy':
-      openPrivacy();
-      break;
     case 'close':
       closeModal();
-      break;
-    case 'save-privacy':
-      setConsent(dialogBody.querySelector('#ad-consent').checked);
-      closeModal();
-      if (optedIn() && currentWatch && localPaywall(currentWatch.show,currentWatch.ep)) void campaignStage('paywall');
-      notify(ui('Privacy preference saved'));
       break;
     case 'result':
       closeModal();
@@ -1326,24 +1311,30 @@ document.addEventListener('click', (event) => {
         write('wallet-return', { id: currentWatch.show.id, number: currentWatch.ep.number }, true);
       closeModal();
       break;
+    case 'membership-from-episode':
+      if (currentWatch)
+        write('membership-return', { id: currentWatch.show.id, number: currentWatch.ep.number }, true);
+      break;
     case 'reload-wallet':
       void refreshWallet().then(() => renderRoute());
       break;
     case 'submit-pay':
       void submitPayment(button);
       break;
+    case 'check-order':
+      checkReturn(button.dataset.order);
+      break;
     case 'recheck':
-      if (returningOrder) void checkReturn(returningOrder);
+      if (paymentReturn) void verifyReturnedPayment(paymentReturn);
       break;
     case 'leave-return':
-      cleanReturnUrl();
-      closeModal();
+      leavePaymentReturn();
+      break;
+    case 'return-orders':
+      leavePaymentReturn(true);
       break;
     case 'retry-player':
       renderRoute();
-      break;
-    case 'original':
-      if (currentWatch) rememberEpisode(currentWatch.show, currentWatch.ep);
       break;
     case 'reload':
       void boot();
@@ -1358,13 +1349,14 @@ document.addEventListener('viewer-language-changed', () => {
   if (catalog.shows.length || catalog.categories) void renderRoute();
 });
 async function boot() {
+  const incoming = new URL(location.href);
+  const order = incoming.searchParams.get('order');
   try {
     await refreshCatalog();
-    if (optedIn()) {
+    if (adMeasurementEnabled()) {
       collectAttribution();
       void loadPixel();
     }
-    const incoming = new URL(location.href);
     if (incoming.searchParams.has('show') && !incoming.hash) {
       incoming.hash = watchLink(
         { id: incoming.searchParams.get('show') },
@@ -1373,12 +1365,8 @@ async function boot() {
       history.replaceState(null, '', incoming);
     }
     await renderRoute();
-    if ((landing.searchParams.has('link') || landing.searchParams.has('promotion_code')) && read('ad-consent', null) === null) {
-      openPrivacy();
-    }
-    const order = incoming.searchParams.get('order');
     if (order) void checkReturn(order, incoming.searchParams.get('cancelled') === '1');
-    else if (optedIn() && read('pixel-retry', null)) {
+    else if (adMeasurementEnabled() && read('pixel-retry', null)) {
       api('/api/orders/' + encodeURIComponent(read('pixel-retry', null)))
         .then(({ order: stored }) => submitBrowserPurchase(stored))
         .catch(() => {});
@@ -1388,6 +1376,7 @@ async function boot() {
       '<div class="empty-state"><h2>Could not load series</h2><p>' +
       esc(err.message) +
       '</p><button class="btn main" data-action="reload" type="button">Try again</button></div>';
+    if (order) checkReturn(order, incoming.searchParams.get('cancelled') === '1');
   }
 }
 void boot();

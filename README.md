@@ -4,6 +4,8 @@
 
 本仓库附有当前页面使用的[观众端接入手册](docs/FRONTEND_AGENT.md)和 [OpenAPI 接口文档](docs/frontend.openapi.json)。联调其他后端版本时，可从该站点的 `/docs/FRONTEND_AGENT.md` 和 `/docs/frontend.openapi.json` 获取对应版本。
 
+语言菜单的国旗图片来自 [Flagpedia](https://flagpedia.net/download/api)，随站点静态资源提供。
+
 ## 独立预览
 
 在本目录使用 Python 3.11 或更高版本运行以下命令。

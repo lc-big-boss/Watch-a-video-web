@@ -118,7 +118,11 @@ function closeReel() {
 function releaseReelVideo(feed) {
   const player = feed.video;
   if (!player) return;
-  const time = feed.seekTarget ?? player.currentTime;
+  const playback = feed.playback;
+  const time = feed.seekTarget ?? playback?.resumeAt ?? (player.currentTime || playback?.lastTime || 0);
+  playback?.abort.abort();
+  clearTimeout(playback?.timer);
+  feed.playback = null;
   clearTimeout(feed.seekTimer);
   feed.seekTarget = null;
   feed.subtitleCleanup?.();
@@ -776,7 +780,7 @@ function activateReel(feed, idx) {
     viewerCatalog.show(show.id).then((detail) => {
       if (mountedReel !== feed || feed.items[feed.index] !== selected) return;
       const episode = detail.episodes.find((item) =>
-        item.kind === 'video' && !episodeLocked(detail, item) && item.url);
+        item.kind === 'video' && !episodeLocked(detail, item) && safeUrl(item.url));
       if (!episode) throw new Error('No preview is currently available.');
       feed.items[feed.index] = { show: detail, ep: episode };
       slide.dataset.episode = episode.number;
@@ -792,20 +796,7 @@ function activateReel(feed, idx) {
   }
   const src = safeUrl(ep.url);
   setReelTime(feed);
-  if (ep.kind === 'source_locked') {
-    const amount = Number(ep.source_price);
-    const detail =
-      Number.isFinite(amount) && amount > 0
-        ? 'The original site lists this episode at ' + amount.toLocaleString('en-US') + '.'
-        : 'This episode requires access from the original provider.';
-    reelGate(
-      layer,
-      'lock',
-      'Watch at the original site',
-      detail,
-      originalLink(ep.source_url || show.source_url, 'Open original episode', 'original'),
-    );
-  } else if (localPaywall(show, ep)) {
+  if (localPaywall(show, ep)) {
     void campaignStage('paywall');
     const episodeAction = show.episode_price_points > 0
       ? '<button type="button" class="btn main" data-action="unlock-points" data-scope="episode">' +
@@ -820,21 +811,15 @@ function activateReel(feed, idx) {
       'lock',
       'Unlock episode ' + ep.number,
       '',
-      episodeAction + points + '<a class="btn alt" href="#/library/membership">' + ui('View membership plans') + '</a>',
+      episodeAction + points + '<a class="btn alt" href="#/library/membership" data-action="membership-from-episode">' + ui('View membership plans') + '</a>',
     );
-  } else if (ep.kind === 'external' || !src) {
-    reelGate(
-      layer,
-      'external',
-      ep.kind === 'external' ? 'Watch at source' : 'Video unavailable',
-      '',
-      originalLink(src || ep.source_url || show.source_url, 'Open original series', 'original'),
-    );
+  } else if (ep.kind !== 'video' || !src) {
+    reelGate(layer, 'reel', ui('Video unavailable'));
   } else {
     loadReelVideo(feed, layer, show, ep, src);
   }
 }
-function reelGate(layer, glyph, title, detail, actions) {
+function reelGate(layer, glyph, title, detail = '', actions = '') {
   layer.innerHTML =
     '<div class="reel-gate"><div><span class="gate-icon">' +
     feedIcon(glyph) +
@@ -844,6 +829,84 @@ function reelGate(layer, glyph, title, detail, actions) {
     (detail ? '<p>' + esc(detail) + '</p>' : '') +
     actions +
     '</div></div>';
+}
+const playbackMessages = {
+  loading: 'Loading video…',
+  buffering: 'The video is buffering. You can retry from this point.',
+  offline: 'Network disconnected. Playback can resume when you reconnect.',
+  failed: 'Video could not play. Retry from this point.',
+};
+
+function paintReelPlayback(playback, state) {
+  const element = playback.notice;
+  playback.state = state;
+  element.hidden = !state;
+  element.querySelector('[role=status]').textContent = state ? ui(playbackMessages[state]) : '';
+  element.querySelector('button').hidden = state !== 'buffering' && state !== 'failed';
+}
+
+function queuePlaybackNotice(feed, playback, state) {
+  clearTimeout(playback.timer);
+  playback.timer = setTimeout(() => {
+    const player = playback.player;
+    if (feed.playback !== playback || player.error || player.readyState >= 3 && !player.seeking) return;
+    paintReelPlayback(playback, navigator.onLine === false ? 'offline' : state);
+  }, 1800);
+}
+
+async function retryReelPlayback(feed) {
+  const playback = feed.playback;
+  if (!playback) {
+    activateReel(feed, feed.index);
+    return;
+  }
+  if (playback.retrying) return;
+  if (navigator.onLine === false) {
+    paintReelPlayback(playback, 'offline');
+    return;
+  }
+  const player = playback.player;
+  const { show, ep } = feed.items[feed.index];
+  playback.resumeAt = feed.seekTarget ?? playback.resumeAt ?? (player.currentTime || playback.lastTime);
+  playback.retrying = true;
+  clearTimeout(playback.timer);
+  paintReelPlayback(playback, 'loading');
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  const deadline = setTimeout(cancel, 8000);
+  playback.abort.signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const freshShow = await viewerCatalog.show(show.id, { fresh: true, signal: request.signal });
+    if (mountedReel !== feed || feed.playback !== playback) return;
+    const freshEpisode = freshShow.episodes.find((item) => item.number === ep.number);
+    if (!freshEpisode) {
+      paintReelPlayback(playback, 'failed');
+      return;
+    }
+    feed.items[feed.index] = { show: freshShow, ep: freshEpisode };
+    currentWatch = { show: freshShow, ep: freshEpisode };
+    if (episodeLocked(freshShow, freshEpisode) || freshEpisode.kind !== 'video') {
+      activateReel(feed, feed.index);
+      return;
+    }
+    const address = safeUrl(freshEpisode.url);
+    if (!address) {
+      paintReelPlayback(playback, 'failed');
+      return;
+    }
+    playback.reloading = true;
+    feed.subtitleCleanup?.();
+    player.src = address;
+    player.load();
+    feed.subtitleCleanup = window.LumaSubtitles?.attach(player, freshEpisode);
+    queuePlaybackNotice(feed, playback, 'buffering');
+  } catch {
+    if (feed.playback === playback) paintReelPlayback(playback, navigator.onLine === false ? 'offline' : 'failed');
+  } finally {
+    clearTimeout(deadline);
+    playback.abort.signal.removeEventListener('abort', cancel);
+    playback.retrying = false;
+  }
 }
 function syncReelButtons(feed) {
   const savedNow = saved.has(String(feed.items[feed.index].show.id));
@@ -1157,7 +1220,8 @@ function loadReelVideo(feed, layer, show, ep, src) {
     '<video class="reel-movie" playsinline disablepictureinpicture preload="metadata"></video>' +
     '<div class="reel-shade"></div><button class="reel-hit" type="button" data-feed="toggle" aria-label="' + ui('Play or pause video') + '"><span class="paused-icon" hidden>' +
     feedIcon('play') +
-    '</span></button>';
+    '</span></button><div class="reel-recovery" hidden><p role="status"></p>' +
+    '<button class="btn alt" type="button" data-feed="retry">' + esc(ui('Try again')) + '</button></div>';
   const player = layer.querySelector('video');
   feed.video = activeVideo = player;
   setReelTime(feed);
@@ -1173,37 +1237,58 @@ function loadReelVideo(feed, layer, show, ep, src) {
   feed.restorePreview = null;
   const old = restart ? null : progress[show.id],
     marker = layer.querySelector('.paused-icon');
+  let firstMetadata = true;
+  const playback = feed.playback = {
+    player, notice: layer.querySelector('.reel-recovery'), abort: new AbortController(),
+    timer: null, resumeAt: null, lastTime: 0, state: '', wantsPlay: restore?.playing !== false,
+    retrying: false, reloading: false,
+  };
+  const options = { signal: playback.abort.signal };
   player.addEventListener(
     'loadedmetadata',
     () => {
       if (feed.video !== player) return;
-      if (restore && Number.isFinite(player.duration))
+      if (playback.reloading) {
+        const at = playback.resumeAt;
+        playback.reloading = false;
+        playback.resumeAt = null;
+        if (at > 0 && Number.isFinite(player.duration)) {
+          player.currentTime = Math.min(at, player.duration);
+          seekReelTo(feed, at);
+        }
+        if (playback.wantsPlay && !document.hidden && !dialog.open) void playReel(feed, player);
+      } else if (firstMetadata && restore && Number.isFinite(player.duration))
         seekReelTo(feed, restore.time);
-      else if (old?.number === ep.number && old.time > 2 && old.time < player.duration - 2)
+      else if (firstMetadata && old?.number === ep.number && old.time > 2 && old.time < player.duration - 2)
         seekReelTo(feed, old.time);
+      firstMetadata = false;
       setReelTime(feed);
     },
-    { once: true },
+    options,
   );
   player.addEventListener('play', () => {
     void campaignStage('watch');
     if (feed.video === player) {
+      playback.wantsPlay = true;
       marker.hidden = true;
-      rememberEpisode(show, ep, player.currentTime);
+      rememberEpisode(show, ep, feed.seekTarget ?? player.currentTime);
     }
-  });
+  }, options);
   player.addEventListener('pause', () => {
     if (feed.video === player) {
+      if (!playback.reloading && !player.error) playback.wantsPlay = false;
       marker.hidden = false;
-      updateProgress(true);
+      if (!playback.reloading) updateProgress(true);
     }
-  });
+  }, options);
   player.addEventListener('timeupdate', () => {
     if (feed.video === player) {
+      if (!playback.reloading && !player.error && player.readyState > 0)
+        playback.lastTime = feed.seekTarget ?? player.currentTime;
       setReelTime(feed);
-      updateProgress();
+      if (!playback.reloading) updateProgress();
     }
-  });
+  }, options);
   player.addEventListener('ended', () => {
     if (feed.video !== player || (feed.mode === 'recommend' && feed.range.hasAttribute('data-scrubbing'))) return;
     if ((feed.mode === 'recommend' && feed.items.length > 1) || feed.index < feed.items.length - 1)
@@ -1212,26 +1297,36 @@ function loadReelVideo(feed, layer, show, ep, src) {
       rememberEpisode(show, ep, 0);
       marker.hidden = false;
     }
-  });
-  player.addEventListener(
-    'error',
-    () => {
-      if (feed.video !== player) return;
-      releaseReelVideo(feed);
-      setReelTime(feed);
-      reelGate(
-        layer,
-        'reel',
-        'Video could not play',
-        'The source may be unavailable.',
-        '<button type="button" class="btn main" data-feed="retry">Try again</button>' +
-          originalLink(ep.source_url || show.source_url, 'Open original series', 'original'),
-      );
-    },
-    { once: true },
-  );
+  }, options);
+  for (const event of ['waiting', 'stalled']) {
+    player.addEventListener(event, () => {
+      if (playback.wantsPlay || playback.reloading) queuePlaybackNotice(feed, playback, 'buffering');
+    }, options);
+  }
+  const ready = () => {
+    if (player.error || playback.retrying) return;
+    clearTimeout(playback.timer);
+    paintReelPlayback(playback, '');
+  };
+  player.addEventListener('playing', ready, options);
+  player.addEventListener('canplay', ready, options);
+  player.addEventListener('error', () => {
+    if (feed.playback !== playback) return;
+    clearTimeout(playback.timer);
+    playback.resumeAt = feed.seekTarget ?? playback.resumeAt ?? (player.currentTime || playback.lastTime);
+    paintReelPlayback(playback, navigator.onLine === false ? 'offline' : 'failed');
+  }, options);
+  window.addEventListener('offline', () => {
+    if (playback.wantsPlay || player.readyState < 2) paintReelPlayback(playback, 'offline');
+  }, options);
+  window.addEventListener('online', () => {
+    if (playback.state !== 'offline') return;
+    if (!player.error && player.readyState >= 3 && !player.seeking) paintReelPlayback(playback, '');
+    else void retryReelPlayback(feed);
+  }, options);
   player.src = src;
   feed.subtitleCleanup = window.LumaSubtitles?.attach(player, ep);
+  queuePlaybackNotice(feed, playback, 'loading');
   if (restore?.playing === false) marker.hidden = false;
   else void playReel(feed, player);
 }
@@ -1239,9 +1334,6 @@ function showReelEpisodes(feed) {
   const { show, ep } = feed.items[feed.index];
   const wasPlaying = !feed.video?.paused;
   const hosted = show.episodes.filter((entry) => entry.kind === 'video').length;
-  const atSource = show.episodes.filter(
-    (entry) => entry.kind === 'source_locked' || entry.kind === 'external',
-  ).length;
   const groups = [];
   for (let i = 0; i < show.episodes.length; i += 30) groups.push(show.episodes.slice(i, i + 30));
   let pageIndex = Math.max(0, Math.floor(show.episodes.indexOf(ep) / 30));
@@ -1251,16 +1343,14 @@ function showReelEpisodes(feed) {
         const i = page * 30 + offset;
         const locked = episodeLocked(show, entry);
         const purchased = !locked && entry.kind === 'video' && show.unlocked_episodes?.includes(entry.number);
+        const label = entry.kind !== 'video'
+          ? ui('Episode {n}, unavailable', { n: entry.number })
+          : 'Episode ' + entry.number + (locked ? ', locked' : purchased ? ', purchased' : '');
         return (
           '<button type="button" class="episode" data-reel-choose="' +
           i +
-          '" aria-label="Episode ' +
-          esc(entry.number) +
-          (entry.kind === 'source_locked'
-            ? ', requires access on original site'
-            : locked
-              ? ', locked'
-              : purchased ? ', purchased' : '') +
+          '" aria-label="' +
+          esc(label) +
           '" ' +
           (entry.number === ep.number ? 'aria-current="page"' : '') +
           '>' +
@@ -1280,9 +1370,7 @@ function showReelEpisodes(feed) {
       total(show) +
       ' episodes listed · ' +
       hosted +
-      ' on LumaReel' +
-      (atSource ? ' · ' + atSource + ' at the original site' : '') +
-      '</p>' +
+      ' on LumaReel</p>' +
       (groups.length > 1
         ? '<div class="episode-ranges" role="group" aria-label="Episode groups">' +
           groups
@@ -1587,5 +1675,5 @@ function handleReelAction(feed, action) {
     else showReelEpisodes(feed);
   }
   else if (action === 'series' || action === 'open-series') enterRecommendedSeries(feed, ep.number);
-  else if (action === 'retry') activateReel(feed, feed.index);
+  else if (action === 'retry') void retryReelPlayback(feed);
 }

@@ -701,6 +701,26 @@ button.reel-series-title {
   min-height: 37px;
   padding: 9px 15px;
 }
+.reel-recovery {
+  position: absolute;
+  z-index: 2;
+  inset: 37% 0 auto;
+  width: min(85%, 19rem);
+  margin-inline: auto;
+  padding: .85rem;
+  display: grid;
+  justify-items: center;
+  gap: .6rem;
+  border: 1px solid #d8eac245;
+  border-radius: .85rem;
+  background: #111510e8;
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+}
+.reel-recovery[hidden], .reel-recovery [hidden] { display: none; }
+.reel-recovery p { margin: 0; line-height: 1.5; }
+.reel-recovery button { pointer-events: auto; }
 .reel-hint {
   position: absolute;
   top: 64px;

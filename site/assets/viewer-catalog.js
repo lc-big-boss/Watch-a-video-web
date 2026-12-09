@@ -31,24 +31,32 @@ function createViewerCatalog(request) {
   let grants = { unlocked: [], episodes: {} };
   let legacy = false;
 
-  async function read(key, select) {
+  async function read(key, select, { fresh = false, signal } = {}) {
+    if (fresh) {
+      pending.delete(key);
+      values.delete(key);
+    }
     const saved = values.get(key);
     if (saved && Date.now() < saved.until) return saved.value;
-    if (pending.has(key)) return pending.get(key);
+    const previous = pending.get(key);
+    if (previous && !previous.signal?.aborted) return previous.task;
     const owner = pending;
-    const task = request(key).then((reply) => {
-      if (owner !== pending) return read(key, select);
+    const current = {signal, task: null};
+    current.task = request(key, undefined, signal).then((reply) => {
+      if (owner !== pending || owner.get(key) !== current) return read(key, select);
       const value = select(reply);
       const memberExpiry = Date.parse(value?.membership_expires_at);
       const cacheUntil = Date.now() + 30000;
       values.set(key, { value, until: Number.isFinite(memberExpiry) ? Math.min(cacheUntil, memberExpiry) : cacheUntil });
       return value;
-    }).finally(() => owner.delete(key));
-    owner.set(key, task);
-    return task;
+    }).finally(() => {
+      if (owner.get(key) === current) owner.delete(key);
+    });
+    owner.set(key, current);
+    return current.task;
   }
 
-  function readLegacy() {
+  function readLegacy(options) {
     return read('/api/catalog', (data) => {
       const byId = new Map();
       const unlocked = [];
@@ -73,7 +81,7 @@ function createViewerCatalog(request) {
       });
       grants = { unlocked, episodes: purchases };
       return { summary: { ...data, shows }, byId };
-    });
+    }, options);
   }
 
   return {
@@ -93,9 +101,9 @@ function createViewerCatalog(request) {
       await readLegacy();
       return grants;
     },
-    show: async (id) => {
-      if (!legacy) return read('/api/catalog/shows/' + encodeURIComponent(id), (data) => data.show);
-      const show = (await readLegacy()).byId.get(String(id));
+    show: async (id, options) => {
+      if (!legacy) return read('/api/catalog/shows/' + encodeURIComponent(id), (data) => data.show, options);
+      const show = (await readLegacy(options)).byId.get(String(id));
       if (!show) throw Object.assign(new Error('Series unavailable.'), { code: 'not_found' });
       return show;
     },

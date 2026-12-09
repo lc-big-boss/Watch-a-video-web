@@ -1,14 +1,23 @@
 'use strict';
 
 // UI language is a browser preference independent of subtitle language.
-const viewerLanguages = { en: 'English', 'zh-CN': '简体中文', es: 'Español' };
+const viewerLanguages = {
+  en: { name: 'English', short: 'EN', flag: 'us' },
+  'zh-CN': { name: '简体中文', short: 'ZH', flag: 'cn' },
+  es: { name: 'Español', short: 'ES', flag: 'es' },
+  id: { name: 'Bahasa Indonesia', short: 'ID', flag: 'id' },
+};
+const hiddenViewerLanguages = new Set(['zh-CN']);
 const viewerLocaleKey = 'lumareel.v1.ui-language';
+function canSelectUiLanguage(code) {
+  return Object.hasOwn(viewerLanguages, code) && !hiddenViewerLanguages.has(code);
+}
 function preferredUiLanguage(saved, preferred) {
-  if (Object.hasOwn(viewerLanguages, saved)) return saved;
+  if (canSelectUiLanguage(saved)) return saved;
   for (const locale of preferred) {
     const base = String(locale).toLowerCase().split('-')[0];
-    if (base === 'zh') return 'zh-CN';
-    if (base === 'en' || base === 'es') return base;
+    const code = base === 'zh' ? 'zh-CN' : base;
+    if (canSelectUiLanguage(code)) return code;
   }
   return 'en';
 }
@@ -56,9 +65,12 @@ const viewerText = {
   'For you': ['推荐', 'Para ti'], 'Rewards': ['福利', 'Premios'],
   'My library': ['我的片库', 'Mi biblioteca'], 'Me': ['我的', 'Perfil'],
   'Search series': ['搜索短剧', 'Buscar series'], 'Treasure chest · Rewards': ['宝箱 · 福利', 'Cofre de premios'],
-  'Privacy settings': ['隐私设置', 'Privacidad'],
   'Loading series…': ['正在加载短剧…', 'Cargando series…'], 'Loading…': ['正在加载…', 'Cargando…'],
   'Loading episodes…': ['正在加载剧集…', 'Cargando episodios…'],
+  'Loading video…': ['正在加载视频…', 'Cargando el vídeo…'],
+  'The video is buffering. You can retry from this point.': ['视频正在缓冲，可以从当前位置重试。', 'El vídeo está cargando. Puedes reintentar desde este punto.'],
+  'Network disconnected. Playback can resume when you reconnect.': ['网络已断开，重新联网后可继续播放。', 'Se perdió la conexión. Podrás continuar al reconectarte.'],
+  'Video could not play. Retry from this point.': ['视频暂时无法播放，可以从当前位置重试。', 'No se pudo reproducir el vídeo. Reintenta desde este punto.'],
   'Short dramas': ['短剧', 'Series cortas'], 'Categories': ['短剧分类', 'Categorías'],
   'All': ['全部', 'Todas'], 'All genres': ['全部分类', 'Todas las categorías'],
   'Filter by genre': ['按分类筛选', 'Filtrar por categoría'], 'Uncategorized': ['未分类', 'Sin categoría'],
@@ -169,6 +181,38 @@ const viewerText = {
   'Point activity': ['金币记录', 'Actividad de puntos'],
   '{n} points': ['{n} 金币', '{n} puntos'],
   'Points added to your wallet': ['充值金币已到账', 'Puntos acreditados en tu billetera'],
+  'Order ID': ['订单号', 'Número de pedido'],
+  'Amount': ['金额', 'Importe'],
+  'Payment': ['支付方式', 'Forma de pago'],
+  'Paid at': ['付款时间', 'Fecha de pago'],
+  'Paid': ['已支付', 'Pagado'],
+  'Pending': ['待确认', 'Pendiente'],
+  'Cancelled': ['已取消', 'Cancelado'],
+  'Local demo': ['本地演示', 'Demostración local'],
+  'Check payment status': ['查询支付状态', 'Consultar el estado del pago'],
+  'Checking payment': ['正在查询支付', 'Consultando el pago'],
+  'Checking payment…': ['正在查询…', 'Consultando…'],
+  'We are checking this order with the server.': ['正在向服务器核对这笔订单。', 'Estamos verificando este pedido con el servidor.'],
+  'Payment pending': ['等待到账', 'Pago pendiente'],
+  'Waiting for your payment provider to confirm this order.': ['正在等待支付渠道确认这笔订单。', 'Esperando que el proveedor confirme este pedido.'],
+  'Your order is waiting for a payment confirmation. You can check its status again.': [
+    '这笔订单暂未确认到账，可稍后再查同一笔订单。', 'El pago de este pedido aún no está confirmado. Puedes volver a consultarlo.'],
+  'Checkout closed': ['已退出收银台', 'Se cerró la pantalla de pago'],
+  'Payment not completed': ['支付未完成', 'Pago no completado'],
+  'The payment provider did not confirm this order. You can start again from the purchase page.': [
+    '支付渠道未确认这笔订单，可以返回购买页面重新下单。', 'El proveedor no confirmó este pedido. Puedes volver a la página de compra.'],
+  'There is no confirmed payment yet. Check again if you already paid.': [
+    '暂未确认到账。如果已付款，请再次查询这笔订单。', 'El pago aún no se ha confirmado. Si ya pagaste, vuelve a consultar el pedido.'],
+  'Could not check payment': ['暂时查不到支付状态', 'No se pudo consultar el pago'],
+  'This order is unavailable. Sign in to the account used for payment.': [
+    '暂时查不到这笔订单，请登录付款时使用的账号。', 'No se encontró el pedido. Inicia sesión con la cuenta que usaste para pagar.'],
+  'You are offline. Reconnect and check the same order again.': [
+    '网络已断开，重新联网后请再查询这笔订单。', 'Estás sin conexión. Reconéctate y consulta el mismo pedido.'],
+  'The order could not be checked. Try again without starting a new payment.': [
+    '暂时查不到结果，请稍后查询这笔订单，避免重复付款。', 'No se pudo verificar el pedido. Reintenta la consulta antes de volver a pagar.'],
+  'Back to series': ['返回原剧集', 'Volver a la serie'],
+  'Back to purchase page': ['返回购买页面', 'Volver a la página de compra'],
+  'Payment confirmed. Your purchase is ready.': ['已确认到账，购买权益已生效。', 'Pago confirmado. Tu compra está disponible.'],
   'Demo checkout simulates a successful payment. No money is charged.': [
     '这是模拟付款，不会扣费。', 'Este pago de prueba no genera ningún cargo.',
   ],
@@ -177,7 +221,7 @@ const viewerText = {
   ],
   'Creating your order…': ['正在创建订单…', 'Creando tu pedido…'],
   'Confirming demo payment…': ['正在确认模拟付款…', 'Confirmando el pago de prueba…'],
-  'Settings': ['设置', 'Ajustes'], 'Advertising preferences': ['广告偏好', 'Preferencias de publicidad'],
+  'Settings': ['设置', 'Ajustes'],
   'Following': ['已关注', 'Siguiendo'], 'Episodes': ['选集', 'Episodios'],
   'More episodes': ['更多剧集', 'Más episodios'], 'Choose episode': ['选择集数', 'Elegir episodio'],
   'Open rewards': ['打开福利', 'Abrir premios'], 'Save series': ['收藏短剧', 'Guardar serie'],
@@ -190,25 +234,18 @@ const viewerText = {
   'Playback progress': ['播放进度', 'Progreso de reproducción'], 'Play or pause video': ['播放或暂停', 'Reproducir o pausar'],
   'Gift points to this series': ['赠送金币', 'Regalar puntos a esta serie'],
   'Episode {n}': ['第 {n} 集', 'Episodio {n}'], 'Watch {title}': ['观看《{title}》', 'Ver {title}'],
+  'Episode {n}, unavailable': ['第 {n} 集，暂时无法播放', 'Episodio {n}, no disponible'],
+  'Video unavailable': ['暂时无法播放', 'Video no disponible'],
   'Subtitles': ['字幕', 'Subtítulos'], 'Auto': ['自动', 'Auto'], 'Off': ['关闭', 'Desactivados'],
   'Wallet unavailable': ['钱包暂不可用', 'Billetera no disponible'],
   'Unable to load point balance.': ['暂时无法读取金币余额。', 'No se pudo cargar el saldo de puntos.'],
   'Try again': ['重试', 'Reintentar'],
-  'Allow advertising measurement': ['允许广告效果衡量', 'Permitir la medición publicitaria'],
-  'Share ad click identifiers, browser information and purchase details with Meta to measure campaigns. Optional.': [
-    '可选。允许将广告点击标识、浏览器信息和购买明细分享给 Meta，用于衡量广告效果。',
-    'Opcional. Comparte identificadores de clics, información del navegador y datos de compras con Meta para medir las campañas.',
-  ],
-  'This browser saves your list and viewing progress. You can change your advertising preference here.': [
-    '追剧列表和观看进度保存在当前浏览器。你可以在这里修改广告偏好。',
-    'Tu lista y el progreso de reproducción se guardan en este navegador. Aquí puedes cambiar tus preferencias de publicidad.',
-  ],
-  'Save preference': ['保存偏好', 'Guardar preferencia'],
-  'Privacy preference saved': ['隐私偏好已保存', 'Preferencia de privacidad guardada'],
 };
 function ui(text, values = {}) {
-  const translated = uiLanguage === 'en' || !Object.hasOwn(viewerText, text) ? text :
-    viewerText[text][uiLanguage === 'zh-CN' ? 0 : 1];
+  let translated = text;
+  if (uiLanguage === 'id' && Object.hasOwn(viewerTextId, text)) translated = viewerTextId[text];
+  if ((uiLanguage === 'zh-CN' || uiLanguage === 'es') && Object.hasOwn(viewerText, text))
+    translated = viewerText[text][uiLanguage === 'zh-CN' ? 0 : 1];
   return translated.replace(/\{(\w+)\}/g, (original, key) => values[key] ?? original);
 }
 function uiEpisodes(n) {
@@ -223,15 +260,48 @@ function updateUiShell() {
       else el.setAttribute(property, text);
     }
   }
-  for (const select of document.querySelectorAll('[data-ui-language]')) select.value = uiLanguage;
+  const language = viewerLanguages[uiLanguage];
+  for (const picker of document.querySelectorAll('.language-picker')) {
+    if (!picker.firstElementChild) {
+      picker.innerHTML = '<summary><img class="language-flag" alt=""><span></span></summary>' +
+        '<div class="language-options">' +
+        Object.entries(viewerLanguages).filter(([code]) => canSelectUiLanguage(code)).map(([code, option]) =>
+          '<button type="button" data-ui-language="' + code + '" lang="' + code +
+          '" aria-label="' + option.name + '"><img class="language-flag" src="/assets/flags/' + option.flag + '.png" alt="">' +
+          '<span>' + option.short + '</span></button>').join('') + '</div>';
+    }
+    const summary = picker.querySelector('summary');
+    summary.setAttribute('aria-label', ui('Language'));
+    summary.title = language.name;
+    summary.querySelector('img').src = '/assets/flags/' + language.flag + '.png';
+    summary.querySelector('span').textContent = language.short;
+    for (const option of picker.querySelectorAll('[data-ui-language]'))
+      option.setAttribute('aria-pressed', String(option.dataset.uiLanguage === uiLanguage));
+  }
 }
-document.addEventListener('change', (event) => {
-  if (!event.target.matches('[data-ui-language]')) return;
-  const language = event.target.value;
-  if (!Object.hasOwn(viewerLanguages, language) || language === uiLanguage) return;
+document.addEventListener('click', (event) => {
+  const option = event.target.closest('button[data-ui-language]');
+  const selectedPicker = option?.closest('.language-picker');
+  for (const picker of document.querySelectorAll('.language-picker[open]')) {
+    if (picker === selectedPicker || !picker.contains(event.target)) picker.open = false;
+  }
+  if (!selectedPicker) return;
+  selectedPicker.querySelector('summary').focus({ preventScroll: true });
+  const language = option.dataset.uiLanguage;
+  if (!canSelectUiLanguage(language) || language === uiLanguage) return;
   uiLanguage = language;
   try { localStorage.setItem(viewerLocaleKey, language); } catch {}
   updateUiShell();
   document.dispatchEvent(new Event('viewer-language-changed'));
+  if (!selectedPicker.isConnected)
+    document.querySelector('main .language-picker summary')?.focus({ preventScroll: true });
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  const picker = event.target.closest('.language-picker[open]');
+  if (!picker) return;
+  event.preventDefault();
+  picker.open = false;
+  picker.querySelector('summary').focus({ preventScroll: true });
 });
 updateUiShell();

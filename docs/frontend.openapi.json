@@ -93,7 +93,7 @@
       "get": {
         "operationId": "getShow",
         "summary": "取得该游客可看的分集、字幕和价格",
-        "description": "locked=true 时 url=null。整剧已购仍遵循每集的 locked/kind；外部目录项走 source_url。按返回的真实集号取集。",
+        "description": "锁定分集的 url 为 null。整剧已购仍按每集的 locked 和 kind 处理。观众端按真实集号取集，只有可播的 video 进入站内播放器。external 和 source_locked 显示暂时无法播放。",
         "parameters": [
           {
             "in": "path",

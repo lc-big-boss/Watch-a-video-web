@@ -85,7 +85,7 @@ const LumaMobileHome = (() => {
 
   function addLanguagePicker(header) {
     const picker = document.querySelector('.topbar .language-picker').cloneNode(true);
-    picker.querySelector('select').value = uiLanguage;
+    picker.open = false;
     header.append(picker);
   }
 
